@@ -25,6 +25,10 @@ function open(file = process.env.DB_FILE || 'rathyatra.db') {
     CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, sub TEXT NOT NULL, created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     PRAGMA foreign_keys = ON;`);
+  // "alert me when near": each phone's own point (columns added to older databases too)
+  const cols = db.prepare('PRAGMA table_info(push_subs)').all().map((c) => c.name);
+  for (const [c, t] of [['lat', 'REAL'], ['lng', 'REAL'], ['radius_m', 'INTEGER'], ['label', 'TEXT'], ['last_inside', 'INTEGER DEFAULT 0'], ['notified_at', 'TEXT']])
+    if (!cols.includes(c)) db.exec(`ALTER TABLE push_subs ADD COLUMN ${c} ${t}`);
   if (db.prepare('SELECT count(*) n FROM stops').get().n === 0) {
     const ins = db.prepare(`INSERT INTO stops (day,date,departure,via,lunch,arrival,events,halt,lat,lng,major)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`);

@@ -82,6 +82,9 @@
   .pop .bd{padding:16px 18px;white-space:pre-line;line-height:1.6} .pop .ft{padding:0 18px 18px;display:flex;gap:8px;justify-content:flex-end}
   .pop .x{border:0;background:#ffffff33;color:#fff;width:32px;height:32px;border-radius:50%;font-size:18px;cursor:pointer}
   @keyframes fade{from{opacity:0}} @keyframes rise{from{transform:translateY(30px) scale(.96);opacity:0}}
+  .lbl{display:block;font-size:.78rem;font-weight:600;color:var(--muted);margin:12px 0 5px}
+  .sel{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:.9rem;background:#fff}
+  #nearMsg{margin-top:6px}
   .notice{border-left:3px solid var(--saffron)} .notice h3{margin:0 0 6px;font-size:1rem;color:var(--deep)} .notice p{margin:0;white-space:pre-line;font-size:.9rem;line-height:1.6}
   .notice img{width:100%;border-radius:12px;margin-top:8px}
   @media (min-width:901px){ .fab{right:424px;bottom:24px} .fab.zoom{bottom:82px} }
@@ -132,8 +135,20 @@
   <div class="body">
     <div class="pane" id="pane-now">
       <div class="card" aria-live="polite"><h2>Rath now</h2><div id="live" class="muted">Waiting for location…</div></div>
-      <div class="card" id="notifyCard"><h2>Get alerts</h2><div class="muted" id="notifyText">Get a notification on this phone when the Rath reaches your area, even when this page is closed.</div>
-        <div class="chips"><button class="chip solid" id="notify">🔔 Notify me</button></div></div>
+      <div class="card" id="notifyCard"><h2>Alert me</h2><div class="muted" id="notifyText">Get a notification on this phone when the Rath comes near you, even when this page is closed.</div>
+        <div class="chips"><button class="chip solid" id="notify">🔔 Alert me when the Rath is near</button></div>
+        <div id="nearSetup" hidden>
+          <label class="lbl" for="nearRadius">Alert me when the Rath is within</label>
+          <select id="nearRadius" class="sel"><option value="2000">2 km</option><option value="5000" selected>5 km</option><option value="10000">10 km</option><option value="20000">20 km</option></select>
+          <div class="chips"><button class="chip solid" id="nearGps">📍 Use my location</button></div>
+          <div class="muted" id="nearMsg"></div>
+          <label class="lbl" for="nearStop">…or choose a place from the schedule</label>
+          <select id="nearStop" class="sel"></select>
+          <div class="chips"><button class="chip" id="nearSave">Save this place</button></div>
+        </div>
+        <div id="nearStatus" hidden><div class="big" id="nearLabel"></div>
+          <div class="chips"><button class="chip" id="nearChange">Change</button><button class="chip" id="nearOff">Turn off</button></div></div>
+      </div>
       <div class="card"><h2>Today</h2><div id="today" class="muted"></div></div>
       <div class="card promo" id="promo1"></div>
     </div>
@@ -331,21 +346,63 @@ const b64 = (s) => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4))
 async function setupPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !vapidKey) {
     const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
-    $('notifyText').textContent = ios ? 'On iPhone: tap Share → "Add to Home Screen", open the app from there, then tap Notify me.' : 'Notifications are not supported in this browser.';
+    $('notifyText').textContent = ios ? 'On iPhone: tap Share → "Add to Home Screen", open the app from there, then tap Alert me.' : 'Notifications are not supported in this browser.';
     $('notify').hidden = true; return;
   }
-  const reg = await navigator.serviceWorker.register('/sw.js');
-  const done = () => { $('notify').textContent = '✓ Alerts on'; $('notify').disabled = true; };
-  if (Notification.permission === 'granted' && await reg.pushManager.getSubscription()) done();
+  $('nearStop').innerHTML = stops.map((s, i) => `<option value="${i}">Day ${s.day} · ${esc(s.halt)} (${esc(s.date)})</option>`).join('');
+  let reg;
+  try { reg = await navigator.serviceWorker.register('/sw.js'); }
+  catch { $('notifyText').textContent = 'Notifications are not available in this browser.'; $('notify').hidden = true; return; }
+  let sub = Notification.permission === 'granted' ? await reg.pushManager.getSubscription() : null;
+  const showStatus = () => {
+    const n = JSON.parse(localStorage.getItem('nearMe') || 'null');
+    $('nearSetup').hidden = true;
+    $('notify').hidden = !!(sub && n);
+    $('nearStatus').hidden = !(sub && n);
+    if (sub && n) { $('nearLabel').textContent = `✓ Alert set: within ${n.radius_m / 1000} km of ${n.label || 'your location'}`; $('notifyText').textContent = 'You will get a notification when the Rath comes near, even with this page closed.'; drawNearMe(n); }
+    else drawNearMe(null);
+  };
+  async function save(near) {
+    const r = await fetch('/api/push/near', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint, near }) });
+    if (!r.ok) throw new Error(r.status);
+    if (near) localStorage.setItem('nearMe', JSON.stringify(near)); else localStorage.removeItem('nearMe');
+    showStatus();
+  }
+  const radius = () => Number($('nearRadius').value);
+  function useGps() {
+    $('nearMsg').textContent = 'Getting your location…';
+    if (!navigator.geolocation) return gpsFailed();
+    navigator.geolocation.getCurrentPosition(
+      (p) => save({ lat: p.coords.latitude, lng: p.coords.longitude, radius_m: radius(), label: '' }).catch(() => { $('nearMsg').textContent = 'Could not save. Please try again.'; }),
+      gpsFailed, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  }
+  function gpsFailed() {
+    $('nearSetup').hidden = false;
+    $('nearMsg').textContent = 'Your location is not available. Please choose the nearest place from the schedule below.';
+    $('nearStop').focus();
+  }
   $('notify').onclick = async () => {
     try {
       if (await Notification.requestPermission() !== 'granted') { $('notifyText').textContent = 'Notifications are blocked. Allow them in your browser settings to get alerts.'; return; }
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapidKey) });
+      sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapidKey) });
       const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub) });
       if (!r.ok) throw new Error(r.status);
-      done();
+      $('notify').hidden = true; $('nearSetup').hidden = false;
+      useGps();
     } catch { $('notifyText').textContent = 'Could not turn on alerts. Please try again.'; }
   };
+  $('nearGps').onclick = useGps;
+  $('nearSave').onclick = () => { const s = stops[$('nearStop').value]; save({ lat: s.lat, lng: s.lng, radius_m: radius(), label: s.halt }).catch(() => { $('nearMsg').textContent = 'Could not save. Please try again.'; }); };
+  $('nearChange').onclick = () => { $('nearStatus').hidden = true; $('nearSetup').hidden = false; $('nearMsg').textContent = ''; };
+  $('nearOff').onclick = () => save(null).catch(() => {});
+  showStatus();
+}
+// the viewer's own alert area on the map (blue), only on this device
+let nearCircle;
+function drawNearMe(n) {
+  nearCircle?.setMap(null); nearCircle = null;
+  if (!n || !window.google || !map) return;
+  nearCircle = new google.maps.Circle({ map, center: { lat: n.lat, lng: n.lng }, radius: n.radius_m, strokeColor: '#2563eb', strokeWeight: 1.5, fillColor: '#3b82f6', fillOpacity: .1, clickable: false });
 }
 
 let retry = 1000;
@@ -380,6 +437,7 @@ window.initMap = async () => {
   if (stops.length) map.fitBounds(bounds, pad());
   (await fetch('/api/trail').then((r) => r.json())).forEach(addTrailPoint);
   if (last) showFix(last);
+  if (window.Notification?.permission === 'granted') drawNearMe(JSON.parse(localStorage.getItem('nearMe') || 'null'));
 };
 // keep pins clear of the floating bar and the sheet/sidebar
 // scaled to the screen height so short phones don't zoom out to the whole continent

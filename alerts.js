@@ -52,12 +52,38 @@ function createAlerts(db, { onFire = () => {}, env = process.env, sendPush = web
   const publicKey = vapid(db, env);
   const inWindow = (a, now) => (!a.active_from || a.active_from <= now) && (!a.active_until || a.active_until > now);
 
+  async function sendOne({ endpoint, sub }, payload) {
+    try { await sendPush(JSON.parse(sub), payload, { TTL: 3600 }); }
+    catch (e) { if (e.statusCode === 404 || e.statusCode === 410) db.prepare('DELETE FROM push_subs WHERE endpoint=?').run(endpoint); }
+  }
   async function push(a) {
     const payload = JSON.stringify({ title: a.title, body: a.body.slice(0, 200), url: '/', tag: `alert-${a.id}` });
-    for (const { endpoint, sub } of db.prepare('SELECT endpoint, sub FROM push_subs').all()) {
-      try { await sendPush(JSON.parse(sub), payload, { TTL: 3600 }); }
-      catch (e) { if (e.statusCode === 404 || e.statusCode === 410) db.prepare('DELETE FROM push_subs WHERE endpoint=?').run(endpoint); }
+    for (const row of db.prepare('SELECT endpoint, sub FROM push_subs').all()) await sendOne(row, payload);
+  }
+  // "Alert me": each phone's own point. Fires once per day per phone when the Rath enters its radius.
+  function nearMe(p, now) {
+    const today = npDate(now);
+    for (const s of db.prepare('SELECT endpoint, sub, lat, lng, radius_m, label, last_inside, notified_at FROM push_subs WHERE lat IS NOT NULL').all()) {
+      const d = distM(s, p), inside = d <= s.radius_m ? 1 : 0;
+      if (inside !== s.last_inside) db.prepare('UPDATE push_subs SET last_inside=? WHERE endpoint=?').run(inside, s.endpoint);
+      if (!inside || s.last_inside || (s.notified_at && npDate(s.notified_at) === today)) continue;
+      db.prepare('UPDATE push_subs SET notified_at=? WHERE endpoint=?').run(now, s.endpoint);
+      const km = Math.max(1, Math.round(d / 1000));
+      sendOne(s, JSON.stringify({ title: 'रथ हजुरको नजिक आइपुग्यो 🙏', body: `${s.label || 'हजुरको स्थान'} बाट करिब ${km} कि.मि. टाढा। लाइभ नक्सा हेर्न थिच्नुहोस्।`, url: '/', tag: 'near-me' }))
+        .catch((e) => console.error('push:', e.message));
     }
+  }
+  const RADII = [1000, 2000, 5000, 10000, 20000];
+  // near = { lat, lng, radius_m, label } or null to turn off. Only for an existing subscription.
+  function setNear(endpoint, near) {
+    if (typeof endpoint !== 'string' || !db.prepare('SELECT 1 FROM push_subs WHERE endpoint=?').get(endpoint)) return false;
+    if (near === null) { db.prepare('UPDATE push_subs SET lat=NULL, lng=NULL, radius_m=NULL, label=NULL, last_inside=0 WHERE endpoint=?').run(endpoint); return true; }
+    const lat = Number(near?.lat), lng = Number(near?.lng), r = Number(near?.radius_m);
+    if (!(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180) || !RADII.includes(r)) return false;
+    const round = (v) => Math.round(v * 1000) / 1000; // ~100 m: enough for a km-scale alert, less precise than a home address
+    db.prepare('UPDATE push_subs SET lat=?, lng=?, radius_m=?, label=?, last_inside=0 WHERE endpoint=?')
+      .run(round(lat), round(lng), r, String(near.label || '').slice(0, 80), endpoint);
+    return true;
   }
   function fire(a) {
     const now = new Date().toISOString();
@@ -84,6 +110,7 @@ function createAlerts(db, { onFire = () => {}, env = process.env, sendPush = web
       if (a.repeat === 'daily' && a.fired_at && npDate(a.fired_at) === today) continue;
       fire(a);
     }
+    nearMe(p, now);
   }
   // what a viewer opening the page now should see
   function active() {
@@ -102,7 +129,7 @@ function createAlerts(db, { onFire = () => {}, env = process.env, sendPush = web
     db.prepare('INSERT INTO push_subs (endpoint, sub, created) VALUES (?,?,?) ON CONFLICT(endpoint) DO UPDATE SET sub=excluded.sub').run(sub.endpoint, s, new Date().toISOString());
     return true;
   }
-  return { clean, fire, tick, onFix, active, subscribe, publicKey, FIELDS };
+  return { clean, fire, tick, onFix, active, subscribe, setNear, publicKey, FIELDS };
 }
 
 module.exports = { createAlerts, clean };

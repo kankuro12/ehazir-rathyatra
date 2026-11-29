@@ -51,6 +51,12 @@ function createApp(db, { env = process.env, alerts } = {}) {
     if (n > 20) return res.status(429).json({ error: 'too many requests' });
     res.status(alerts?.subscribe(req.body) ? 201 : 400).end();
   });
+  // set/clear this phone's "alert me" point; the push endpoint (known only to that phone) identifies it
+  app.post('/api/push/near', (req, res) => {
+    const n = (subHits.get(req.ip) || 0) + 1; subHits.set(req.ip, n);
+    if (n > 20) return res.status(429).json({ error: 'too many requests' });
+    res.status(alerts?.setNear(req.body?.endpoint, req.body?.near ?? null) ? 204 : 400).end();
+  });
   setInterval(() => subHits.clear(), 10 * 60 * 1000).unref();
 
   // ---- admin API (session cookie + X-CSRF) ----

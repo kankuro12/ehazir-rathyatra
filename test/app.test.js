@@ -98,6 +98,33 @@ test('alerts: validation, message sends on save, place fires on entry per repeat
   server.close(); db.close();
 });
 
+test('alert me: per-phone point, pushes only that phone on entering its radius, once per day', async () => {
+  const { db, alerts, pushed, server, base } = await setup();
+  const keys = { p256dh: 'p', auth: 'a' };
+  const A = 'https://fcm.googleapis.com/fcm/send/phoneA', B = 'https://fcm.googleapis.com/fcm/send/phoneB';
+  alerts.subscribe({ endpoint: A, keys }); alerts.subscribe({ endpoint: B, keys });
+  const near = (endpoint, n) => fetch(base + '/api/push/near', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, near: n }) });
+
+  assert.strictEqual((await near('https://fcm.googleapis.com/fcm/send/unknown', { lat: 28.2, lng: 83.98, radius_m: 5000 })).status, 400); // not subscribed
+  assert.strictEqual((await near(A, { lat: 28.2, lng: 83.98, radius_m: 1234 })).status, 400);            // radius not offered
+  assert.strictEqual((await near(A, { lat: 28.209612, lng: 83.985612, radius_m: 5000, label: 'your location' })).status, 204); // Pokhara (GPS)
+  assert.strictEqual((await near(B, { lat: 27.7006, lng: 83.4483, radius_m: 2000, label: 'Butwal' })).status, 204);            // picked stop
+  assert.deepStrictEqual({ ...db.prepare('SELECT lat, lng FROM push_subs WHERE endpoint=?').get(A) }, { lat: 28.21, lng: 83.986 }); // stored rounded
+
+  alerts.onFix({ lat: 28.0, lng: 83.9 });       // ~23 km from Pokhara: nobody
+  alerts.onFix({ lat: 28.18, lng: 83.97 });     // ~3.5 km: phone A only
+  await until(() => pushed.length === 1);
+  assert.match(pushed[0].title, /नजिक/);
+  alerts.onFix({ lat: 28.19, lng: 83.98 });     // still inside: no repeat
+  alerts.onFix({ lat: 28.0, lng: 83.9 }); alerts.onFix({ lat: 28.18, lng: 83.97 }); // leaves + re-enters same day: no repeat
+  await new Promise((r) => setTimeout(r, 50));
+  assert.strictEqual(pushed.length, 1);
+
+  assert.strictEqual((await near(A, null)).status, 204);  // turn off
+  assert.strictEqual(db.prepare('SELECT lat FROM push_subs WHERE endpoint=?').get(A).lat, null);
+  server.close(); db.close();
+});
+
 test('MargaTrack ws -> sqlite -> /live relay', async () => {
   const { db, server, base } = await setup();
   const broadcast = attachLive(server, db);
