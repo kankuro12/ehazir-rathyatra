@@ -15,7 +15,7 @@ const FIELDS = [
   { k: 'MARGATRACK_API_KEY', secret: true, help: 'MargaTrack integration key (fk_...) — leave empty for now: live tracking stays off until set', ok: (v) => v === '' || /^fk_[0-9a-f]{20,}$/.test(v) },
   { k: 'MARGATRACK_CLIENT_ID', help: 'Client id the integration key is bound to (empty for now if no key yet)', ok: (v) => v === '' || /^[\w.-]{1,100}$/.test(v) },
   { k: 'MARGATRACK_VEHICLE_ID', help: 'MargaTrack vehicle id of the Rath GPS device (empty for now if not registered)', ok: (v) => v === '' || /^\d+$/.test(v) },
-  { k: 'GOOGLE_MAPS_KEY', help: 'Google Maps JS key (restrict it to your domain in Google Cloud)', ok: (v) => /^[\w-]{20,}$/.test(v) },
+  { k: 'GOOGLE_MAPS_KEY', secret: true, help: 'Google Maps JS key (restrict it to your domain in Google Cloud)', ok: (v) => /^[\w-]{20,}$/.test(v) },
   { k: 'COOKIE_SECURE', d: '1', help: '1 = admin cookie only over HTTPS (production). 0 only for local http testing', ok: (v) => v === '0' || v === '1' },
   { k: 'VAPID_SUBJECT', d: 'https://margatrack.com', help: 'Contact for push services (https URL or mailto:)', ok: (v) => isUrl(v) || /^mailto:[^\s@]+@[^\s@]+$/.test(v) },
   { k: 'DB_FILE', d: 'rathyatra.db', help: 'SQLite database file', ok: (v) => /^[\w./\\:-]+\.db$/.test(v) },
