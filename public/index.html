@@ -31,6 +31,7 @@
     font-size:20px;color:var(--ink);cursor:pointer;display:grid;place-items:center}
   .fab button:active{transform:scale(.94)} .fab button:focus-visible{outline:3px solid var(--gold)}
   .fab .focus{width:auto;padding:0 14px;gap:6px;display:flex;font:700 .85rem inherit;font-family:inherit;background:linear-gradient(135deg,var(--saffron),var(--deep));color:#fff}
+  .fab .focus.alt{background:var(--card);color:var(--ink)}
   .fab .focus.on{background:linear-gradient(135deg,var(--gold),var(--saffron))}
   /* panel: right sidebar on desktop, bottom sheet on phones */
   .sheet{position:fixed;z-index:6;top:76px;right:12px;bottom:12px;width:400px;display:flex;flex-direction:column;
@@ -189,7 +190,12 @@
   <button type="button" id="zout" aria-label="Zoom out">−</button>
   <button type="button" id="fit" aria-label="Show whole route">⤢</button>
 </div>
-<div class="fab go"><button type="button" class="focus" id="focus" aria-label="Focus on Rath">🎯 <span>Rath</span></button></div>
+<div class="fab go">
+  <button type="button" class="focus alt" id="viewAll" aria-label="View all schedule stops">🗺️ <span>All</span></button>
+  <button type="button" class="focus alt" id="nearBtn" aria-label="Show the 5 stops nearest to me">📍 <span>Near me</span></button>
+  <button type="button" class="focus alt" id="routeBtn" aria-label="Show current route: last and next stop">🛣️ <span>Route</span></button>
+  <button type="button" class="focus" id="focus" aria-label="Focus on Rath">🎯 <span>Rath</span></button>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -424,6 +430,24 @@ window.initMap = async () => {
   $('zout').onclick = () => map.setZoom(Math.round(map.getZoom()) - 1);
   $('fit').onclick = () => { stopFollow(); map.fitBounds(bounds, pad()); };
   $('focus').onclick = () => { follow = true; $('focus').classList.add('on'); if (last) flyTo({ lat: last.lat, lng: last.lng }, 11); };
+  $('viewAll').onclick = $('fit').onclick;
+  // fit the map to a few points (lat/lng objects)
+  const fitTo = (pts) => { stopFollow(); const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, pad()); google.maps.event.addListenerOnce(map, 'idle', () => map.getZoom() > 12 && map.setZoom(12)); };
+  let meMarker;
+  $('nearBtn').onclick = () => {
+    if (!navigator.geolocation) return alert('Your location is not available in this browser.');
+    navigator.geolocation.getCurrentPosition((p) => {
+      const me = { lat: p.coords.latitude, lng: p.coords.longitude }, k = Math.cos(me.lat * Math.PI / 180);
+      const d = (s) => (s.lat - me.lat) ** 2 + ((s.lng - me.lng) * k) ** 2; // ranking only, no need for haversine
+      meMarker?.setMap(null);
+      meMarker = new google.maps.Marker({ map, position: me, title: 'You', zIndex: 60, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2563eb', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 } });
+      fitTo([me, ...[...stops].sort((a, b) => d(a) - d(b)).slice(0, 5)]);
+    }, () => alert('Your location is not available. Please allow location access and try again.'), { timeout: 15000, maximumAge: 600000 });
+  };
+  $('routeBtn').onclick = () => {
+    const i = stops.findIndex((s) => s.date >= todayStr), next = i < 0 ? stops.at(-1) : stops[i], prev = stops[Math.max(0, (i < 0 ? stops.length : i) - 1)];
+    fitTo([prev, next, ...(last ? [last] : [])]);
+  };
   map.addListener('dragstart', stopFollow);
   bounds = new google.maps.LatLngBounds();
   stops.forEach((s) => {
