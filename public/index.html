@@ -274,7 +274,7 @@ function renderSchedule() {
     <span class="n">${s.day}</span><div><div class="t">${esc(s.halt)}${s.major ? '<span class="badge">Major Event</span>' : ''}</div>
     <div class="d">${esc(s.date)} · ${esc(s.arrival)}</div><div class="d">${esc(s.events)}</div></div></li>`).join('');
   $('list').querySelectorAll('li').forEach((li) => {
-    const go = () => { if (!map) return; const s = stops[li.dataset.i]; stopFollow(); if (mobile.matches) setSheet(false); flyTo({ lat: s.lat, lng: s.lng }, 12); };
+    const go = () => { if (!map) return; const s = stops[li.dataset.i]; stops.forEach((x) => x.marker?.setVisible(true)); stopFollow(); if (mobile.matches) setSheet(false); flyTo({ lat: s.lat, lng: s.lng }, 12); };
     li.onclick = go; li.onkeydown = (e) => e.key === 'Enter' && go();
   });
 }
@@ -434,11 +434,13 @@ window.initMap = async () => {
   info = new google.maps.InfoWindow();
   $('zin').onclick = () => map.setZoom(Math.round(map.getZoom()) + 1);
   $('zout').onclick = () => map.setZoom(Math.round(map.getZoom()) - 1);
-  $('fit').onclick = () => { stopFollow(); map.fitBounds(bounds, pad()); };
-  $('focus').onclick = () => { follow = true; $('focus').classList.add('on'); if (last) flyTo({ lat: last.lat, lng: last.lng }, 11); };
+  $('fit').onclick = () => { showOnly(null); stopFollow(); map.fitBounds(bounds, pad()); };
+  // only = stops to keep visible (null = all)
+  const showOnly = (only) => stops.forEach((s) => s.marker?.setVisible(!only || only.includes(s)));
+  $('focus').onclick = () => { showOnly(null); follow = true; $('focus').classList.add('on'); if (last) flyTo({ lat: last.lat, lng: last.lng }, 11); };
   $('viewAll').onclick = $('fit').onclick;
   // fit the map to a few points (lat/lng objects)
-  const fitTo = (pts) => { stopFollow(); const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, pad()); google.maps.event.addListenerOnce(map, 'idle', () => map.getZoom() > 12 && map.setZoom(12)); };
+  const fitTo = (pts, only) => { showOnly(only); stopFollow(); const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, pad()); google.maps.event.addListenerOnce(map, 'idle', () => map.getZoom() > 12 && map.setZoom(12)); };
   let meMarker;
   // no GPS: pick a schedule stop instead, remembered on this device
   $('pickStop').innerHTML = stops.map((s, i) => `<option value="${i}">Day ${s.day} · ${esc(s.halt)}</option>`).join('');
@@ -455,11 +457,12 @@ window.initMap = async () => {
     const d = (s) => (s.lat - me.lat) ** 2 + ((s.lng - me.lng) * k) ** 2; // ranking only, no need for haversine
     meMarker?.setMap(null);
     if (gps) meMarker = new google.maps.Marker({ map, position: me, title: 'You', zIndex: 60, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2563eb', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 } });
-    fitTo([{ lat: me.lat, lng: me.lng }, ...[...stops].sort((a, b) => d(a) - d(b)).slice(0, 5)]);
+    const near = [...stops].sort((a, b) => d(a) - d(b)).slice(0, 5);
+    fitTo([{ lat: me.lat, lng: me.lng }, ...near], near);
   }
   $('routeBtn').onclick = () => {
     const i = stops.findIndex((s) => s.date >= todayStr), next = i < 0 ? stops.at(-1) : stops[i], prev = stops[Math.max(0, (i < 0 ? stops.length : i) - 1)];
-    fitTo([prev, next, ...(last ? [last] : [])]);
+    fitTo([prev, next, ...(last ? [last] : [])], [prev, next]);
   };
   map.addListener('dragstart', stopFollow);
   bounds = new google.maps.LatLngBounds();
@@ -469,7 +472,7 @@ window.initMap = async () => {
       icon: { url: pin(s.day, s.major, s.date < todayStr), scaledSize: new google.maps.Size(big ? 36 : 30, big ? 47 : 39), anchor: new google.maps.Point(big ? 18 : 15, big ? 46 : 38) },
       zIndex: big ? 50 : 10 });
     m.addListener('click', () => { info.setContent(`<div class="iw"><h3>Day ${s.day} · ${esc(s.halt)}</h3><div>${esc(s.date)} · ${esc(s.arrival)}</div><p>${esc(s.events)}</p>${s.major ? '<span class="badge">Major Event</span>' : ''}</div>`); info.open(map, m); });
-    bounds.extend(m.getPosition());
+    s.marker = m; bounds.extend(m.getPosition());
   });
   if (stops.length) map.fitBounds(bounds, pad());
   (await fetch('/api/trail').then((r) => r.json())).forEach(addTrailPoint);
