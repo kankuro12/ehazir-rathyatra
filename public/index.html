@@ -448,9 +448,15 @@ window.initMap = async () => {
   $('pickX').onclick = closePick;
   $('pickOk').onclick = () => { const i = +$('pickStop').value; localStorage.setItem('nearMeStop', i); closePick(); showNear(stops[i], false); };
   const pickStop = () => { const i = +localStorage.getItem('nearMeStop'); if (stops[i]) $('pickStop').value = i; $('pickPop').hidden = false; $('pickStop').focus(); };
+  // restoring after reload (silent): no GPS -> use the saved place without asking again
+  const nearMe = (silent) => {
+    const saved = stops[localStorage.getItem('nearMeStop') ?? -1];
+    const fail = () => (silent ? saved && showNear(saved, false) : pickStop());
+    if (!navigator.geolocation) return fail();
+    navigator.geolocation.getCurrentPosition((p) => showNear({ lat: p.coords.latitude, lng: p.coords.longitude }, true), fail, { timeout: 15000, maximumAge: 600000 });
+  };
   $('nearBtn').onclick = () => {
-    if (!navigator.geolocation) return pickStop();
-    navigator.geolocation.getCurrentPosition((p) => showNear({ lat: p.coords.latitude, lng: p.coords.longitude }, true), pickStop, { timeout: 15000, maximumAge: 600000 });
+    nearMe(false);
   };
   function showNear(me, gps) {
     const k = Math.cos(me.lat * Math.PI / 180);
@@ -477,6 +483,10 @@ window.initMap = async () => {
   if (stops.length) map.fitBounds(bounds, pad());
   (await fetch('/api/trail').then((r) => r.json())).forEach(addTrailPoint);
   if (last) showFix(last);
+  // remember the last map view button across reloads
+  ['fit', 'viewAll', 'nearBtn', 'routeBtn', 'focus'].forEach((id) => $(id).addEventListener('click', () => localStorage.setItem('mapView', id)));
+  const view = localStorage.getItem('mapView');
+  if (view === 'nearBtn') nearMe(true); else if (['routeBtn', 'focus'].includes(view)) $(view).click();
   if (window.Notification?.permission === 'granted') drawNearMe(JSON.parse(localStorage.getItem('nearMe') || 'null'));
 };
 // keep pins clear of the floating bar and the sheet/sidebar
