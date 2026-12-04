@@ -185,6 +185,12 @@
     <img id="popImg" alt="" hidden><div class="bd" id="popBody"></div>
     <div class="ft"><button class="chip" id="popMap">🎯 Show Rath</button><button class="chip solid" id="popOk">OK</button></div></div>
 </div>
+<div class="pop" id="pickPop" hidden role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+  <div class="box"><div class="hd"><b id="pickTitle">📍 Choose your nearest place</b><button class="x" id="pickX" aria-label="Close">×</button></div>
+    <div class="bd"><label for="pickStop">Your location is not available. Choose the schedule place nearest to you:</label>
+      <select id="pickStop" style="width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid #e5d5c5;font:inherit"></select></div>
+    <div class="ft"><button class="chip solid" id="pickOk">Show</button></div></div>
+</div>
 <div class="fab zoom">
   <button type="button" id="zin" aria-label="Zoom in">+</button>
   <button type="button" id="zout" aria-label="Zoom out">−</button>
@@ -434,16 +440,23 @@ window.initMap = async () => {
   // fit the map to a few points (lat/lng objects)
   const fitTo = (pts) => { stopFollow(); const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, pad()); google.maps.event.addListenerOnce(map, 'idle', () => map.getZoom() > 12 && map.setZoom(12)); };
   let meMarker;
+  // no GPS: pick a schedule stop instead, remembered on this device
+  $('pickStop').innerHTML = stops.map((s, i) => `<option value="${i}">Day ${s.day} · ${esc(s.halt)}</option>`).join('');
+  const closePick = () => { $('pickPop').hidden = true; $('nearBtn').focus(); };
+  $('pickX').onclick = closePick;
+  $('pickOk').onclick = () => { const i = +$('pickStop').value; localStorage.setItem('nearMeStop', i); closePick(); showNear(stops[i], false); };
+  const pickStop = () => { const i = +localStorage.getItem('nearMeStop'); if (stops[i]) $('pickStop').value = i; $('pickPop').hidden = false; $('pickStop').focus(); };
   $('nearBtn').onclick = () => {
-    if (!navigator.geolocation) return alert('Your location is not available in this browser.');
-    navigator.geolocation.getCurrentPosition((p) => {
-      const me = { lat: p.coords.latitude, lng: p.coords.longitude }, k = Math.cos(me.lat * Math.PI / 180);
-      const d = (s) => (s.lat - me.lat) ** 2 + ((s.lng - me.lng) * k) ** 2; // ranking only, no need for haversine
-      meMarker?.setMap(null);
-      meMarker = new google.maps.Marker({ map, position: me, title: 'You', zIndex: 60, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2563eb', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 } });
-      fitTo([me, ...[...stops].sort((a, b) => d(a) - d(b)).slice(0, 5)]);
-    }, () => alert('Your location is not available. Please allow location access and try again.'), { timeout: 15000, maximumAge: 600000 });
+    if (!navigator.geolocation) return pickStop();
+    navigator.geolocation.getCurrentPosition((p) => showNear({ lat: p.coords.latitude, lng: p.coords.longitude }, true), pickStop, { timeout: 15000, maximumAge: 600000 });
   };
+  function showNear(me, gps) {
+    const k = Math.cos(me.lat * Math.PI / 180);
+    const d = (s) => (s.lat - me.lat) ** 2 + ((s.lng - me.lng) * k) ** 2; // ranking only, no need for haversine
+    meMarker?.setMap(null);
+    if (gps) meMarker = new google.maps.Marker({ map, position: me, title: 'You', zIndex: 60, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2563eb', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 } });
+    fitTo([{ lat: me.lat, lng: me.lng }, ...[...stops].sort((a, b) => d(a) - d(b)).slice(0, 5)]);
+  }
   $('routeBtn').onclick = () => {
     const i = stops.findIndex((s) => s.date >= todayStr), next = i < 0 ? stops.at(-1) : stops[i], prev = stops[Math.max(0, (i < 0 ? stops.length : i) - 1)];
     fitTo([prev, next, ...(last ? [last] : [])]);
