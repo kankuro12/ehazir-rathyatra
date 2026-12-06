@@ -141,7 +141,7 @@
   </div>
   <div class="body">
     <div class="pane" id="pane-now">
-      <div class="card" aria-live="polite"><h2>Rath now</h2><div id="live" class="muted">Waiting for location…</div></div>
+      <div class="card" aria-live="polite"><h2 style="display:flex;align-items:center;gap:8px">Rath now<button type="button" class="inst installBtn" hidden style="margin-left:auto;padding:5px 11px;font-size:.72rem">⬇ Install app</button></h2><div id="live" class="muted">Waiting for location…</div></div>
       <div class="card" id="notifyCard"><h2>Alert me</h2><div class="muted" id="notifyText">Get a notification on this phone when the Rath comes near you, even when this page is closed.</div>
         <div class="chips"><button class="chip solid" id="notify">🔔 Alert me when the Rath is near</button></div>
         <div id="nearSetup" hidden>
@@ -185,7 +185,7 @@
 </section>
 
 <div class="pwrbar"><a class="pwr" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=sticky" target="_blank" rel="noopener" aria-label="Powered by MargaTrack, opens margatrack.com">
-  <img class="pin" src="/margatrack.png" width="30" height="30" alt=""><span>Powered by <b>MargaTrack</b></span></a><button type="button" class="inst" id="install" hidden>⬇ Install app</button></div>
+  <img class="pin" src="/margatrack.png" width="30" height="30" alt=""><span>Powered by <b>MargaTrack</b></span></a><button type="button" class="inst installBtn" id="install" hidden>⬇ Install app</button></div>
 <div class="pop" id="pop" hidden role="dialog" aria-modal="true" aria-labelledby="popTitle">
   <div class="box"><div class="hd"><span aria-hidden="true">🔔</span><b id="popTitle"></b><button class="x" id="popX" aria-label="Close">×</button></div>
     <img id="popImg" alt="" hidden><div class="bd" id="popBody"></div>
@@ -425,15 +425,16 @@ function drawNearMe(n) {
 
 // Install app: Android/desktop Chrome gives an install prompt; iPhone Safari has none, so show the steps
 let installEvt;
+const showInstall = (on) => document.querySelectorAll('.installBtn').forEach((b) => { b.hidden = !on; });
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('install').hidden = false; });
-addEventListener('appinstalled', () => { $('install').hidden = true; });
-if (ios && !standalone) $('install').hidden = false;
-$('install').onclick = async () => {
-  if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('install').hidden = true; }
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; showInstall(true); });
+addEventListener('appinstalled', () => { showInstall(false); });
+if (ios && !standalone) showInstall(true);
+document.querySelectorAll('.installBtn').forEach((b) => b.onclick = async () => {
+  if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; showInstall(false); }
   else alert('To install: tap the Share button ⬆ in Safari, then choose "Add to Home Screen".');
-};
+});
 
 let retry = 1000;
 function connect() {
