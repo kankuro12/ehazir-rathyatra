@@ -72,7 +72,8 @@
   .iw{font-family:inherit;max-width:240px} .iw h3{margin:0 0 4px;color:var(--deep);font-size:1rem}
   .pwr{position:fixed;z-index:7;left:12px;bottom:28px;display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border-radius:999px;
     background:linear-gradient(135deg,#1b2433,#2b3a52);color:#fff;text-decoration:none;font-size:.8rem;box-shadow:var(--shadow);transition:bottom .32s,opacity .2s}
-  .pwr b{color:#ffb070} .pwr .pin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--saffron),var(--deep));font-size:13px}
+  .pwr b{color:#ffb070} .pwr .pin{width:30px;height:30px;border-radius:50%;display:block;background:#fff}
+  .mt-logo{width:18px;height:18px;border-radius:50%;vertical-align:-4px;margin-right:4px} .promo h3 .mt-logo{width:28px;height:28px;vertical-align:-8px;margin-right:6px}
   .pwr:hover{transform:translateY(-1px)} .pwr:focus-visible{outline:3px solid var(--gold)}
   /* alert popup */
   .pop{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:#2a1a0f66;backdrop-filter:blur(3px);animation:fade .25s}
@@ -110,7 +111,7 @@
     .fab button{width:36px;height:36px;border-radius:11px;font-size:16px}
     .fab .focus{padding:0 10px;font-size:.74rem;gap:4px}
     .pwr{left:8px;padding:4px 9px 4px 4px;gap:5px;font-size:.66rem}
-    .pwr .pin{width:18px;height:18px;font-size:9px}
+    .pwr .pin{width:22px;height:22px}
     .handle{padding:7px 0 0} .tabs{padding:2px 8px 0} .tabs button{padding:7px 4px;font-size:.78rem}
     .body{padding:8px 10px 12px} .card{padding:11px;margin-bottom:9px} .big{font-size:1.05rem}
   }
@@ -174,12 +175,12 @@
       </div>
       <div class="card promo" id="promo2"></div>
     </div>
-    <a class="powered" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=footer" target="_blank" rel="noopener">Live GPS powered by <b>MargaTrack</b></a>
+    <a class="powered" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=footer" target="_blank" rel="noopener"><img class="mt-logo" src="/margatrack.png" alt="">Live GPS powered by <b>MargaTrack</b></a>
   </div>
 </section>
 
 <a class="pwr" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=sticky" target="_blank" rel="noopener" aria-label="Powered by MargaTrack, opens margatrack.com">
-  <span class="pin" aria-hidden="true">📍</span><span>Powered by <b>MargaTrack</b></span></a>
+  <img class="pin" src="/margatrack.png" width="30" height="30" alt=""><span>Powered by <b>MargaTrack</b></span></a>
 <div class="pop" id="pop" hidden role="dialog" aria-modal="true" aria-labelledby="popTitle">
   <div class="box"><div class="hd"><span aria-hidden="true">🔔</span><b id="popTitle"></b><button class="x" id="popX" aria-label="Close">×</button></div>
     <img id="popImg" alt="" hidden><div class="bd" id="popBody"></div>
@@ -210,7 +211,7 @@ const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kathma
 const svgUrl = (s) => 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(s);
 const mobile = matchMedia('(max-width:900px)');
 
-const PROMO = `<h3>📍 Track your vehicles live, like this Rath</h3>
+const PROMO = `<h3><img class="mt-logo" src="/margatrack.png" alt="MargaTrack">Track your vehicles live, like this Rath</h3>
   <p>This live map runs on <b>MargaTrack</b>, a GPS fleet tracker built in Nepal. Live location, route history, alerts and reports for buses, trucks, schools and businesses.</p>
   <div class="chips"><a class="chip solid" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=card" target="_blank" rel="noopener">Visit margatrack.com</a></div>`;
 $('promo1').innerHTML = PROMO; $('promo2').innerHTML = PROMO;
