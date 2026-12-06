@@ -153,8 +153,13 @@ function attachLive(server, db) {
   wss.on('connection', (c) => {
     const last = db.prepare('SELECT ts,lat,lng,speed FROM positions ORDER BY id DESC LIMIT 1').get();
     if (last) c.send(JSON.stringify({ type: 'pos', ...last }));
+    countSoon(); c.on('close', countSoon);
   });
-  return (msg) => { const d = JSON.stringify(msg); for (const c of wss.clients) if (c.readyState === 1) c.send(d); };
+  const send = (msg) => { const d = JSON.stringify(msg); for (const c of wss.clients) if (c.readyState === 1) c.send(d); };
+  // live viewer count, batched so a crowd joining at once sends one update per second, not one per join
+  let countTimer;
+  function countSoon() { countTimer ??= setTimeout(() => { countTimer = null; send({ type: 'viewers', n: wss.clients.size }); }, 1000); }
+  return send;
 }
 
 if (require.main === module) {

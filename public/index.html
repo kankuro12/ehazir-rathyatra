@@ -8,7 +8,7 @@
 <meta name="description" content="Live location of the Sri Sathya Sai Prema Pravahini Rath across Nepal, 6 Dec 2026 – 15 Jan 2027.">
 <meta property="og:title" content="श्री सत्य साई प्रेम प्रवाहिनी रथ – Live location">
 <meta property="og:description" content="रथ अहिले कहाँ छ? Follow the Rath live across Nepal.">
-<link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-192.png">
 <style>
   :root{--saffron:#ea6a12;--deep:#b4400f;--gold:#e0a82e;--ink:#2a1a0f;--muted:#7b6a5c;--bg:#fbf7f2;
     --card:#ffffffd9;--line:#efe3d3;--r:18px;--shadow:0 8px 30px #6b2a0a1f}
@@ -70,7 +70,11 @@
   .powered b{color:var(--deep)}
   .gm-style .gm-style-iw-c{border-radius:16px!important;padding:14px!important}
   .iw{font-family:inherit;max-width:240px} .iw h3{margin:0 0 4px;color:var(--deep);font-size:1rem}
-  .pwr{position:fixed;z-index:7;left:12px;bottom:28px;display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border-radius:999px;
+  .pwrbar{position:fixed;z-index:7;left:12px;bottom:28px;display:flex;gap:6px;align-items:center;transition:bottom .32s,opacity .2s}
+  .inst{border:0;border-radius:999px;padding:9px 14px;font:700 .8rem inherit;font-family:inherit;color:#fff;cursor:pointer;box-shadow:var(--shadow);background:linear-gradient(135deg,var(--saffron),var(--deep))}
+  .inst:focus-visible{outline:3px solid var(--gold)}
+  .viewers{margin-left:6px;padding-left:7px;border-left:1px solid #0002;color:var(--ink)}
+  .pwr{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border-radius:999px;
     background:linear-gradient(135deg,#1b2433,#2b3a52);color:#fff;text-decoration:none;font-size:.8rem;box-shadow:var(--shadow);transition:bottom .32s,opacity .2s}
   .pwr b{color:#ffb070} .pwr .pin{width:30px;height:30px;border-radius:50%;display:block;background:#fff}
   .mt-logo{width:18px;height:18px;border-radius:50%;vertical-align:-4px;margin-right:4px} .promo h3 .mt-logo{width:28px;height:28px;vertical-align:-8px;margin-right:6px}
@@ -101,7 +105,7 @@
     .tabs{padding-top:4px}
     .fab{bottom:calc(var(--peek,205px) + 12px);transition:bottom .32s}
     .sheet.open ~ .fab{opacity:0;pointer-events:none}
-    .pwr{bottom:calc(var(--peek,205px) + 10px)} .sheet.open ~ .pwr{bottom:calc(82dvh + 8px)}
+    .pwrbar{bottom:calc(var(--peek,205px) + 10px)} .sheet.open ~ .pwrbar{bottom:calc(82dvh + 8px)}
     /* compact on phones: keep the map visible */
     :root{--peek:168px}
     .top{top:max(8px,env(safe-area-inset-top));left:8px;right:auto;max-width:calc(100% - 16px);gap:7px;padding:4px 10px 4px 4px}
@@ -110,7 +114,7 @@
     .fab.zoom{right:auto;left:8px;bottom:calc(var(--peek) + 44px)} /* bottom-left, above the MargaTrack chip */
     .fab button{width:36px;height:36px;border-radius:11px;font-size:16px}
     .fab .focus{padding:0 10px;font-size:.74rem;gap:4px}
-    .pwr{left:8px;padding:4px 9px 4px 4px;gap:5px;font-size:.66rem}
+    .pwrbar{left:8px} .pwr{padding:4px 9px 4px 4px;gap:5px;font-size:.66rem} .inst{padding:6px 10px;font-size:.66rem}
     .pwr .pin{width:22px;height:22px}
     .handle{padding:7px 0 0} .tabs{padding:2px 8px 0} .tabs button{padding:7px 4px;font-size:.78rem}
     .body{padding:8px 10px 12px} .card{padding:11px;margin-bottom:9px} .big{font-size:1.05rem}
@@ -124,7 +128,7 @@
 <header class="top">
   <div class="logo" aria-hidden="true">ॐ</div>
   <div><h1>श्री सत्य साई प्रेम प्रवाहिनी रथ</h1><small>Sri Sathya Sai Rath Yatra · Nepal 2026</small></div>
-  <div class="live" id="liveTag"><span id="dot" class="dot"></span><span id="conn">Connecting</span></div>
+  <div class="live" id="liveTag"><span id="dot" class="dot"></span><span id="conn">Connecting</span><span id="viewers" class="viewers" hidden title="People watching now"></span></div>
 </header>
 
 <section class="sheet" id="sheet" aria-label="Rath details">
@@ -179,8 +183,8 @@
   </div>
 </section>
 
-<a class="pwr" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=sticky" target="_blank" rel="noopener" aria-label="Powered by MargaTrack, opens margatrack.com">
-  <img class="pin" src="/margatrack.png" width="30" height="30" alt=""><span>Powered by <b>MargaTrack</b></span></a>
+<div class="pwrbar"><a class="pwr" href="https://margatrack.com/?utm_source=rathyatra&utm_medium=sticky" target="_blank" rel="noopener" aria-label="Powered by MargaTrack, opens margatrack.com">
+  <img class="pin" src="/margatrack.png" width="30" height="30" alt=""><span>Powered by <b>MargaTrack</b></span></a><button type="button" class="inst" id="install" hidden>⬇ Install app</button></div>
 <div class="pop" id="pop" hidden role="dialog" aria-modal="true" aria-labelledby="popTitle">
   <div class="box"><div class="hd"><span aria-hidden="true">🔔</span><b id="popTitle"></b><button class="x" id="popX" aria-label="Close">×</button></div>
     <img id="popImg" alt="" hidden><div class="bd" id="popBody"></div>
@@ -418,6 +422,18 @@ function drawNearMe(n) {
   nearCircle = new google.maps.Circle({ map, center: { lat: n.lat, lng: n.lng }, radius: n.radius_m, strokeColor: '#2563eb', strokeWeight: 1.5, fillColor: '#3b82f6', fillOpacity: .1, clickable: false });
 }
 
+// Install app: Android/desktop Chrome gives an install prompt; iPhone Safari has none, so show the steps
+let installEvt;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('install').hidden = false; });
+addEventListener('appinstalled', () => { $('install').hidden = true; });
+if (ios && !standalone) $('install').hidden = false;
+$('install').onclick = async () => {
+  if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('install').hidden = true; }
+  else alert('To install: tap the Share button ⬆ in Safari, then choose "Add to Home Screen".');
+};
+
 let retry = 1000;
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live`);
@@ -425,6 +441,7 @@ function connect() {
   ws.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === 'alert') { onAlert(m.alert); loadNotices(); } else if (m.type === 'pos') showFix(m);
+    else if (m.type === 'viewers') { $('viewers').hidden = false; $('viewers').textContent = `👁 ${m.n.toLocaleString()}`; $('viewers').setAttribute('aria-label', `${m.n} people watching now`); }
   };
   ws.onclose = () => { $('dot').classList.remove('on'); $('liveTag').classList.remove('on'); $('conn').textContent = 'Reconnecting'; setTimeout(connect, retry = Math.min(retry * 2, 30000)); };
 }
