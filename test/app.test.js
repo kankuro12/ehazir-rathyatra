@@ -128,14 +128,20 @@ test('alert me: per-phone point, pushes only that phone on entering its radius, 
 test('MargaTrack ws -> sqlite -> /live relay', async () => {
   const { db, server, base } = await setup();
   const broadcast = attachLive(server, db);
-  let sessionBody;
+  let sessionBody, historyAuth, mtSocket;
   const mt = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url.startsWith('/api/integration/history')) { // MargaTrack has a fix we never got live (05:02)
+      historyAuth = req.headers.authorization;
+      return res.end(JSON.stringify([{ deviceTime: '2026-12-06T05:00:00.000Z', lat: 27.5, lon: 83.45, speedKn: 10 }, { deviceTime: '2026-12-06T05:02:00.000Z', lat: 27.52, lon: 83.46, speedKn: 10 }]));
+    }
     let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
       sessionBody = JSON.parse(b);
-      res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ token: 'tok', expiresIn: 86400 }));
+      res.end(JSON.stringify({ token: 'tok', expiresIn: 86400 }));
     });
   });
   new WebSocketServer({ server: mt, path: '/ws' }).on('connection', (ws, req) => {
+    mtSocket = ws;
     assert.match(req.url, /token=tok/);
     ws.send(JSON.stringify({ type: 'snapshot', positions: [{ vehicle_id: 1, lat: 1, lon: 1 }, { vehicle_id: 7, lat: 27.5, lon: 83.45, speed_kn: 10, device_time: '2026-12-06T05:00:00Z' }] }));
     setTimeout(() => ws.send(JSON.stringify({ type: 'position', vehicleId: 7, position: { lat: 27.6, lon: 83.5, speedKn: 20, deviceTime: '2026-12-06T05:10:00Z' } })), 100);
@@ -145,10 +151,20 @@ test('MargaTrack ws -> sqlite -> /live relay', async () => {
   const viewer = new WebSocket(base.replace('http', 'ws') + '/live');
   viewer.on('message', (d) => got.push(JSON.parse(d)));
   await new Promise((r) => viewer.on('open', r));
-  const feed = connectMargaTrack(db, (fix) => broadcast({ type: 'pos', ...fix }), { MARGATRACK_URL: `http://localhost:${mt.address().port}`, MARGATRACK_API_KEY: 'fk_x', MARGATRACK_CLIENT_ID: 'rath', MARGATRACK_VEHICLE_ID: '7' });
+  let trailed = 0;
+  const feed = connectMargaTrack(db, (fix) => broadcast({ type: 'pos', ...fix }), { MARGATRACK_URL: `http://localhost:${mt.address().port}`, MARGATRACK_API_KEY: 'fk_x', MARGATRACK_CLIENT_ID: 'rath', MARGATRACK_VEHICLE_ID: '7' }, () => trailed++);
   await until(() => got.length >= 2);
   assert.deepStrictEqual(sessionBody.vehicleIds, [7]);
   assert.deepStrictEqual([got[0].type, got[0].lat, got[1].lat, Math.round(got[1].speed)], ['pos', 27.5, 27.6, 37]);
-  assert.strictEqual((await fetch(base + '/api/trail').then((r) => r.json())).length, 2);
+
+  // a late (buffered) fix from 05:05 is slotted between 05:00 and 05:10: trail in time order, live position unchanged
+  await feed.backfill(1); assert.strictEqual(trailed, 1, 'history backfill added the missed 05:02 fix');
+  mtSocket.send(JSON.stringify({ type: 'position_late', vehicleId: 7, position: { lat: 27.55, lon: 83.48, speedKn: 15, deviceTime: '2026-12-06T05:05:00Z' } }));
+  await until(() => trailed >= 2);
+  const trail = await fetch(base + '/api/trail').then((r) => r.json());
+  assert.deepStrictEqual(trail.map((p) => p.lat), [27.5, 27.52, 27.55, 27.6]);
+  assert.strictEqual((await fetch(base + '/api/live').then((r) => r.json())).lat, 27.6, 'late fix never becomes the live position');
+  assert.strictEqual(got.filter((m) => m.type === 'pos').length, 2, 'late fix not relayed as a live position');
+  assert.match(historyAuth, /^Bearer tok$/, 'history uses the session token');
   feed.stop(); viewer.close(); mt.close(); server.close();
 });

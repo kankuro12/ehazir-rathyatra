@@ -2,7 +2,7 @@ require('dotenv').config();
 const path = require('node:path');
 const express = require('express');
 const { WebSocket, WebSocketServer } = require('ws');
-const { open, savePosition } = require('./db');
+const { open, savePosition, addHistory } = require('./db');
 const { createAuth } = require('./auth');
 const { createAlerts } = require('./alerts');
 
@@ -42,8 +42,8 @@ function createApp(db, { env = process.env, alerts } = {}) {
   // ---- public ----
   app.get('/api/config', (req, res) => res.json({ mapsKey: env.GOOGLE_MAPS_KEY || '', vapidKey: alerts?.publicKey || '' }));
   app.get('/api/stops', (req, res) => res.json(db.prepare('SELECT * FROM stops ORDER BY day, id').all()));
-  app.get('/api/live', (req, res) => res.json(db.prepare('SELECT ts,lat,lng,speed FROM positions ORDER BY id DESC LIMIT 1').get() || null));
-  app.get('/api/trail', (req, res) => res.json(db.prepare('SELECT lat,lng FROM positions ORDER BY id').all()));
+  app.get('/api/live', (req, res) => res.json(db.prepare('SELECT ts,lat,lng,speed FROM positions ORDER BY ts DESC LIMIT 1').get() || null));
+  app.get('/api/trail', (req, res) => res.json(db.prepare('SELECT ts,lat,lng FROM positions ORDER BY ts').all()));
   app.get('/api/notices', (req, res) => res.json(alerts ? alerts.active() : []));
   const subHits = new Map();
   app.post('/api/push/subscribe', (req, res) => {
@@ -110,14 +110,40 @@ function createApp(db, { env = process.env, alerts } = {}) {
 function toFix(p) {
   if (!p || p.lat == null || p.valid === false) return null;
   const kn = p.speedKn ?? p.speed_kn;
-  return { ts: p.deviceTime || p.device_time || p.recordedAt || p.recorded_at, lat: +p.lat, lng: +p.lon, speed: kn == null ? null : +kn * 1.852 };
+  const ts = new Date(p.deviceTime || p.device_time || p.recordedAt || p.recorded_at);
+  if (!Number.isFinite(+ts)) return null;
+  return { ts: ts.toISOString(), lat: +p.lat, lng: +p.lon, speed: kn == null ? null : +kn * 1.852 }; // one ts format: positions sort by it
 }
 
 // ---- MargaTrack feed: API key -> session token for the Rath only -> wss /ws ----
-function connectMargaTrack(db, onFix, env = process.env) {
+// onTrail(): past points were added (late uploads / history backfill), viewers should redraw the trail.
+function connectMargaTrack(db, onFix, env = process.env, onTrail = () => {}) {
   const vid = String(env.MARGATRACK_VEHICLE_ID);
-  let ws, renew, retry = 1000;
-  const handle = (fix) => { if (fix) { savePosition(db, fix); onFix(fix); } };
+  let ws, renew, token, retry = 1000;
+  const newest = () => db.prepare('SELECT ts FROM positions ORDER BY ts DESC LIMIT 1').get()?.ts;
+  // live fix moves the Rath; anything older than what we have is history only (no marker move, no alerts)
+  const handle = (fix) => {
+    if (!fix) return;
+    const n = newest();
+    if (n && fix.ts < n) { if (addHistory(db, fix)) onTrail(); return; }
+    savePosition(db, fix); onFix(fix);
+  };
+  // fill gaps from MargaTrack history: frames the device uploaded late, or missed while disconnected
+  async function backfill(hours) {
+    if (!token) return;
+    let added = 0;
+    for (let to = Date.now(), left = hours; left > 0; left -= 24, to -= 24 * 3600e3) {
+      const from = new Date(to - Math.min(24, left) * 3600e3).toISOString();
+      try {
+        const r = await fetch(`${env.MARGATRACK_URL}/api/integration/history?vehicleId=${vid}&from=${from}&to=${new Date(to).toISOString()}`, { headers: { authorization: `Bearer ${token}` } });
+        if (!r.ok) throw new Error(`history ${r.status}`);
+        for (const p of await r.json()) { const f = toFix(p); if (f && f.ts < (newest() || '')) added += addHistory(db, f); }
+      } catch (e) { console.error('MargaTrack:', e.message); return; }
+    }
+    if (added) onTrail();
+  }
+  const poll = setInterval(() => backfill(3), 120e3);
+  poll.unref?.();
   async function start() {
     clearTimeout(renew);
     try {
@@ -126,14 +152,14 @@ function connectMargaTrack(db, onFix, env = process.env) {
         body: JSON.stringify({ apiKey: env.MARGATRACK_API_KEY, erpClientId: env.MARGATRACK_CLIENT_ID, vehicleIds: [+vid], sessionLengthSeconds: 86400 }),
       });
       if (!r.ok) throw new Error(`session ${r.status} ${await r.text()}`);
-      const { token, expiresIn } = await r.json();
+      const s = await r.json(); token = s.token; const { expiresIn } = s;
       const old = ws;
       ws = new WebSocket(`${env.MARGATRACK_URL.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(token)}`);
-      ws.on('open', () => { retry = 1000; old?.close(); });
+      ws.on('open', () => { retry = 1000; old?.close(); backfill(48); });
       ws.on('message', (raw) => {
         let m; try { m = JSON.parse(raw); } catch { return; }
         if (m.type === 'snapshot') handle(toFix(m.positions?.find((p) => String(p.vehicle_id) === vid)));
-        else if (m.type === 'position' && String(m.vehicleId) === vid) handle(toFix(m.position));
+        else if ((m.type === 'position' || m.type === 'position_late') && String(m.vehicleId) === vid) handle(toFix(m.position));
       });
       ws.on('close', function () { if (this === ws) setTimeout(start, retry = Math.min(retry * 2, 60000)); });
       ws.on('error', (e) => console.error('MargaTrack ws:', e.message));
@@ -144,14 +170,14 @@ function connectMargaTrack(db, onFix, env = process.env) {
     }
   }
   start();
-  return { stop: () => { clearTimeout(renew); const w = ws; ws = null; w?.close(); } };
+  return { stop: () => { clearTimeout(renew); clearInterval(poll); const w = ws; ws = null; w?.close(); }, backfill };
 }
 
 // ---- browser relay: /live pushes positions ({type:'pos'}) and fired alerts ({type:'alert'}) ----
 function attachLive(server, db) {
   const wss = new WebSocketServer({ server, path: '/live', maxPayload: 1024 });
   wss.on('connection', (c) => {
-    const last = db.prepare('SELECT ts,lat,lng,speed FROM positions ORDER BY id DESC LIMIT 1').get();
+    const last = db.prepare('SELECT ts,lat,lng,speed FROM positions ORDER BY ts DESC LIMIT 1').get();
     if (last) c.send(JSON.stringify({ type: 'pos', ...last }));
     countSoon(); c.on('close', countSoon);
   });
@@ -171,8 +197,11 @@ if (require.main === module) {
   const server = createApp(db, { alerts }).listen(port, () => console.log(`Rath Yatra tracker on http://localhost:${port}`));
   broadcast = attachLive(server, db);
   if (!db.prepare('SELECT 1 FROM admins').get()) console.warn('no admin yet — run: node scripts/admin-user.js <username>');
+  // late frames come in bursts: tell viewers to reload the trail at most once per 10 s
+  let trailTimer;
+  const trailSoon = () => { trailTimer ??= setTimeout(() => { trailTimer = null; broadcast({ type: 'trail' }); }, 10e3); };
   if (process.env.MARGATRACK_URL && process.env.MARGATRACK_API_KEY && process.env.MARGATRACK_VEHICLE_ID) {
-    connectMargaTrack(db, (fix) => { broadcast({ type: 'pos', ...fix }); alerts.onFix(fix); });
+    connectMargaTrack(db, (fix) => { broadcast({ type: 'pos', ...fix }); alerts.onFix(fix); }, process.env, trailSoon);
   } else console.warn('MARGATRACK_URL / MARGATRACK_API_KEY / MARGATRACK_VEHICLE_ID not set — live tracking off');
 }
 

@@ -285,15 +285,23 @@ function renderSchedule() {
   });
 }
 
-// driven path from GPS fixes; a jump >3 km (signal lost) starts a new segment, never a straight line across a gap
+// driven path from GPS fixes, in time order. A new segment (no line) only where joining makes no sense:
+// a >3 km jump after a >30 min gap, or faster than 150 km/h (GPS glitch). Short gaps are backfilled by the server.
 const km = (a, b) => { const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
-let trailEnd = null;
+let trailEnd = null, trails = [];
+const breakBetween = (a, b) => { const d = km(a, b), h = (new Date(b.ts) - new Date(a.ts)) / 3600e3; return d > 3 && (!(h > 0) || h > .5 || d / h > 150); };
 function addTrailPoint(p) {
   if (trailEnd && trailEnd.lat === p.lat && trailEnd.lng === p.lng) return;
-  if (!trail || km(trailEnd, p) > 3) trail = new google.maps.Polyline({ map, strokeColor: '#c2410c', strokeWeight: 3.5, strokeOpacity: .9,
-    icons: [{ icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2, strokeColor: '#9a2f0e' }, repeat: '120px' }] });
-  trail.getPath().push(new google.maps.LatLng(p));
-  trailEnd = { lat: p.lat, lng: p.lng };
+  if (!trail || breakBetween(trailEnd, p)) trails.push(trail = new google.maps.Polyline({ map, strokeColor: '#c2410c', strokeWeight: 3.5, strokeOpacity: .9,
+    icons: [{ icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2, strokeColor: '#9a2f0e' }, repeat: '120px' }] }));
+  trail.getPath().push(new google.maps.LatLng(p.lat, p.lng));
+  trailEnd = { lat: p.lat, lng: p.lng, ts: p.ts };
+}
+// server added past points (late uploads / backfill): redraw the whole trail in time order
+async function reloadTrail() {
+  const pts = await fetch('/api/trail').then((r) => r.json());
+  trails.forEach((l) => l.setMap(null)); trails = []; trail = null; trailEnd = null;
+  pts.forEach(addTrailPoint);
 }
 
 // smooth camera: eased pan + zoom over ~1.2 s
@@ -312,7 +320,7 @@ function showFix(p) {
   last = p;
   if (!map) return;
   const pos = { lat: p.lat, lng: p.lng };
-  addTrailPoint(pos);
+  addTrailPoint({ ...pos, ts: p.ts });
   if (!rath) rath = new google.maps.Marker({ map, position: pos, title: 'Rath', zIndex: 999, icon: { url: chariot, scaledSize: new google.maps.Size(56, 56), anchor: new google.maps.Point(28, 28) } });
   else rath.setPosition(pos);
   if (follow) map.panTo(pos);
@@ -442,7 +450,7 @@ function connect() {
   ws.onopen = () => { retry = 1000; $('dot').classList.add('on'); $('liveTag').classList.add('on'); $('conn').textContent = 'LIVE'; };
   ws.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.type === 'alert') { onAlert(m.alert); loadNotices(); } else if (m.type === 'pos') showFix(m);
+    if (m.type === 'alert') { onAlert(m.alert); loadNotices(); } else if (m.type === 'pos') showFix(m); else if (m.type === 'trail' && map) reloadTrail().catch(() => {});
     else if (m.type === 'viewers') { $('viewers').hidden = false; $('viewers').innerHTML = `👁 ${Number(m.n).toLocaleString()}<span class="vw"> watching</span>`; $('viewers').setAttribute('aria-label', `${m.n} people watching now`); }
   };
   ws.onclose = () => { $('dot').classList.remove('on'); $('liveTag').classList.remove('on'); $('conn').textContent = 'Reconnecting'; setTimeout(connect, retry = Math.min(retry * 2, 30000)); };

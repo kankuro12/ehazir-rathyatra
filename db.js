@@ -24,6 +24,7 @@ function open(file = process.env.DB_FILE || 'rathyatra.db') {
       fired_at TEXT, last_inside INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, sub TEXT NOT NULL, created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS positions_ts ON positions(ts);
     PRAGMA foreign_keys = ON;`);
   // "alert me when near": each phone's own point (columns added to older databases too)
   const cols = db.prepare('PRAGMA table_info(push_subs)').all().map((c) => c.name);
@@ -45,13 +46,24 @@ function distM(a, b) {
 
 // Keeps the trail small: only store a fix if the Rath moved >30 m since the last stored one.
 function savePosition(db, p) {
-  const last = db.prepare('SELECT lat,lng FROM positions ORDER BY id DESC LIMIT 1').get();
+  const last = db.prepare('SELECT id,lat,lng FROM positions ORDER BY ts DESC LIMIT 1').get();
   if (last && distM(last, p) < 30) {
-    db.prepare('UPDATE positions SET ts=?, speed=? WHERE id=(SELECT max(id) FROM positions)').run(p.ts, p.speed);
+    db.prepare('UPDATE positions SET ts=?, speed=? WHERE id=?').run(p.ts, p.speed, last.id);
     return false;
   }
   db.prepare('INSERT INTO positions (ts,lat,lng,speed) VALUES (?,?,?,?)').run(p.ts, p.lat, p.lng, p.speed);
   return true;
 }
 
-module.exports = { open, savePosition, distM };
+// A past fix (uploaded late by the device, or fetched from history): slot it into the trail by time.
+// Same 30 m thinning, against the stored points just before and after it.
+function addHistory(db, p) {
+  const near = (q) => q && distM(q, p) < 30;
+  const prev = db.prepare('SELECT lat,lng FROM positions WHERE ts <= ? ORDER BY ts DESC LIMIT 1').get(p.ts);
+  const next = db.prepare('SELECT lat,lng FROM positions WHERE ts > ? ORDER BY ts LIMIT 1').get(p.ts);
+  if (near(prev) || near(next)) return false;
+  db.prepare('INSERT INTO positions (ts,lat,lng,speed) VALUES (?,?,?,?)').run(p.ts, p.lat, p.lng, p.speed);
+  return true;
+}
+
+module.exports = { open, savePosition, addHistory, distM };
